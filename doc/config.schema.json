@@ -1190,6 +1190,11 @@
                 "minimum": 1,
                 "maximum": 16
               },
+              "udp_parallel_intake": {
+                "description": "Use independent Linux readers with the dedicated receiver, 2–4 sockets and at least four runtime workers. Falls back to direct reads when unavailable. Restart required.",
+                "type": "boolean",
+                "default": false
+              },
               "udp_receive_thread": {
                 "description": "Use the engine's dedicated Linux UDP dispatch worker. Automatic for the server profile with at least four runtime workers and four UDP sockets. Restart required.",
                 "type": "boolean"

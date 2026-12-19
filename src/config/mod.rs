@@ -142,7 +142,13 @@ impl Document {
                 "FakeIP requires fakeip feature",
             ));
         }
-        let config = ConfigBuilder {
+        let intake: Vec<_> = input
+            .inbounds
+            .iter()
+            .enumerate()
+            .filter_map(|(i, entry)| entry.intake(i))
+            .collect();
+        let mut config = ConfigBuilder {
             optimisation: if input.optimisation == "server" {
                 Optimisation::Server
             } else {
@@ -169,6 +175,9 @@ impl Document {
             reserved_tcp: api.into_iter().collect(),
         }
         .build_at(base)?;
+        for (tag, enabled) in intake {
+            config = config.with_hysteria2_parallel_intake(&tag, enabled)?;
+        }
         #[cfg(feature = "cli-api")]
         let digest = {
             use sha2::{Digest, Sha256};

@@ -117,6 +117,8 @@ pub(super) struct Listener {
     #[serde(default)]
     udp_receive_thread: Option<bool>,
     #[serde(default)]
+    udp_parallel_intake: Option<bool>,
+    #[serde(default)]
     udp_receive_buffer_size: Option<usize>,
     #[serde(default)]
     udp_send_buffer_size: Option<usize>,
@@ -131,6 +133,18 @@ fn loopback() -> IpAddr {
 }
 
 impl Listener {
+    // Config assigns the decimal index to an omitted tag. Keep the public
+    // Hysteria2ListenerOptions literal compatible with pre-intake consumers.
+    pub(super) fn intake(&self, index: usize) -> Option<(String, bool)> {
+        let enabled = self.udp_parallel_intake?;
+        let tag = if self.tag.is_empty() {
+            index.to_string()
+        } else {
+            self.tag.clone()
+        };
+        Some((tag, enabled))
+    }
+
     pub(super) fn native(self, p: &str) -> Result<(String, Inbound), ConfigError> {
         let listen = SocketAddr::new(self.listen, self.listen_port);
         let listener = match self.kind.as_str() {

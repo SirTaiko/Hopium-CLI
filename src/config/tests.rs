@@ -247,3 +247,61 @@ fn transport_options_remain_scoped_and_typed() {
         assert!(ConfigSchema::validate(&doc).is_err());
     }
 }
+
+#[test]
+fn parallel_intake_is_a_boolean_for_hy_listeners_only() {
+    let schema =
+        jsonschema::validator_for(&serde_json::from_str::<Value>(SCHEMA).unwrap()).unwrap();
+    let mut doc = json!({"inbounds":[{"type":"hysteria2","users":[{"password":"fixture"}],"tls":{"enabled":true}}]});
+    for value in [
+        json!(false),
+        json!(true),
+        json!(0),
+        json!("true"),
+        json!(null),
+        json!([]),
+    ] {
+        doc["inbounds"][0]["udp_parallel_intake"] = value.clone();
+        assert_eq!(schema.is_valid(&doc), value.is_boolean());
+        assert_eq!(ConfigSchema::validate(&doc).is_ok(), value.is_boolean());
+    }
+    for (section, typ) in [
+        ("inbounds", "socks"),
+        ("outbounds", "direct"),
+        ("outbounds", "hysteria2"),
+    ] {
+        let v = json!({(section):[{"type":typ,"udp_parallel_intake":true}]});
+        assert!(Document::parse(&v.to_string()).is_err());
+    }
+}
+
+#[cfg(all(feature = "hysteria2-inbound", target_os = "linux"))]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn intake_switch_reaches_the_tagged_and_implicit_listeners() {
+    let cert = rcgen::generate_simple_self_signed(vec!["localhost".to_owned()]).unwrap();
+    let mut entry = json!({"type":"hysteria2","users":[{"password":"fixture"}],"udp_sockets":2,
+        "udp_receive_thread":true,"tls":{"enabled":true,"certificate":[cert.cert.pem()],"key":[cert.signing_key.serialize_pem()]}});
+    let mut doc = json!({"inbounds":[entry.clone()]});
+    entry["tag"] = json!("second");
+    entry["udp_parallel_intake"] = json!(true);
+    doc["inbounds"].as_array_mut().unwrap().push(entry);
+    let build = |d: &Value| Document::parse(&d.to_string()).unwrap().config;
+    let engine = hopium_core::Engine::start(build(&doc)).await.unwrap();
+    assert_eq!(engine.hysteria2_intake("0").unwrap().readers(), 0);
+    assert_eq!(engine.hysteria2_intake("second").unwrap().readers(), 2);
+    doc["inbounds"][1]["quic_peer_limit"] = json!(2048);
+    assert_eq!(
+        engine.apply(build(&doc)).await.unwrap(),
+        hopium_core::Apply::Applied(2)
+    );
+    doc["inbounds"][0]["udp_parallel_intake"] = json!(true);
+    assert_eq!(
+        engine.apply(build(&doc)).await.unwrap(),
+        hopium_core::Apply::RestartRequired
+    );
+    assert_eq!(engine.status().revision, 2);
+    engine.shutdown().await;
+    let second = hopium_core::Engine::start(build(&doc)).await.unwrap();
+    assert_eq!(second.hysteria2_intake("0").unwrap().readers(), 2);
+    second.shutdown().await;
+}
