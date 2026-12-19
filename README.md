@@ -1,0 +1,61 @@
+# Hopium-CLI
+
+The standalone command-line frontend for [Hopium-core](https://github.com/SirTaiko/Hopium-core). Hopium-CLI loads and validates the existing JSON format, configures logging and the optional local gRPC service, and controls the embedded engine.
+
+[JSON schema](doc/config.schema.json) · [Examples](examples/) · [Russian guide](doc/guide.md) · [Dependencies](doc/dependencies.tsv)
+
+## Build
+
+Place the two checkouts side by side. The [manifest](Cargo.toml) uses the **crate-only** version of Hopium-core and both local Cargo patches in that checkout.
+
+```text
+code/
+├── Hopium-CLI/
+└── Hopium-core/    (codex/crate-only)
+```
+
+Use the [pinned Rust toolchain](rust-toolchain.toml), C/C++ tools and CMake. Run the following in `Hopium-CLI`.
+
+```sh
+cargo build --release --locked
+./target/release/hopium-cli version
+./target/release/hopium-cli check -c examples/local-proxy.json
+./target/release/hopium-cli run -c examples/local-proxy.json
+```
+
+This example accepts HTTP and SOCKS5 on `127.0.0.1:1080`, connects directly to destinations and leaves system routes unchanged. Press Ctrl+C to stop it. On Windows the binary is `target\release\hopium-cli.exe`. TUN mode on Windows requires Wintun.
+
+## Migrating from the combined executable
+
+Point the launcher at `hopium-cli`. Keep the working directory, JSON files and command-line arguments. The CLI accepts the same supported subset of sing-box settings and Hopium extensions as the combined executable. The [schema](doc/config.schema.json) defines the supported fields.
+
+| Command | Behavior |
+| --- | --- |
+| `check` | Check the schema, references, local certificates and rule-set files without starting the proxy. |
+| `format` | Print the merged JSON, **including any credentials**, to standard output. |
+| `run` | Start listeners, handle shutdown and process reloads. |
+| `version` | Print the program name and version. Add `--name` for the version number alone. |
+
+The default file is `config.json`. Use `-c FILE` for a file, `-C DIR` to merge JSON files, and `-D DIR` to set the working directory for relative paths. Inputs are sorted by path. Arrays append, objects merge recursively and the first scalar wins. The total input limit is 4 MiB. On Unix, send SIGHUP to reload. A rejected change or a change requiring a restart leaves the previous revision active.
+
+The [Hysteria2 client](examples/client.json) and [server](examples/server.json) form a local tunnel over UDP port 18443. Follow the [certificate setup](doc/guide.md#локальная-пара-hysteria2) or run the loopback test below.
+
+## Features and tests
+
+Defaults enable `client`, `server` and `cli-api`. To build without the management service, run `cargo build --release --locked --no-default-features --features client,server`. The runtime profile is independent of Cargo features and defaults to `client`. The server example explicitly requests the server profile.
+
+```sh
+cargo test --locked
+python3 tests/generated_profiles.py --core target/release/hopium-cli
+python3 tests/server_example.py target/release/hopium-cli
+```
+
+The last command needs Linux, OpenSSL, curl and free loopback ports 1080 and 18443. The optional interoperability test uses a separate upstream sing-box executable.
+
+```sh
+SING_BOX_BIN=/path/to/sing-box cargo test --locked --test hysteria_interop -- --ignored
+```
+
+## License
+
+Available under the [MIT License](LICENSE-MIT) or [Apache License 2.0](LICENSE-APACHE). See the [dependency list](doc/dependencies.tsv) and the engine's [third-party notices](../Hopium-core/doc/licenses.md).

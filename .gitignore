@@ -1,0 +1,9 @@
+/target/
+__pycache__/
+/config.json
+*.pending
+*.key
+*.pem
+*.sqlite3
+*.sqlite3.*
+*.sqlite3-*

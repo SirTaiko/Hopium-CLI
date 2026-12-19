@@ -1,0 +1,69 @@
+[package]
+name = "hopium-cli"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97.1"
+description = "Command-line frontend for the Hopium proxy engine"
+license = "MIT OR Apache-2.0"
+publish = false
+
+# Cargo resolves patches at the consuming workspace root.
+[patch.crates-io]
+htrio-quinn = { path = "../Hopium-core/vendor/htrio-quinn" }
+shaped-rustls = { path = "../Hopium-core/vendor/shaped-rustls" }
+
+[features]
+default = ["client", "server", "cli-api"]
+client = ["tun", "fakeip", "process"]
+tun = ["hopium-core/tun"]
+process = ["hopium-core/process"]
+fakeip = ["hopium-core/fakeip"]
+server = ["vless-inbound", "hysteria2-inbound"]
+vless-inbound = ["hopium-core/vless-inbound"]
+hysteria2-inbound = ["hopium-core/hysteria2-inbound"]
+cli-api = [
+    "dep:futures-util", "dep:prost", "dep:sha2", "dep:subtle", "dep:tokio-stream",
+    "dep:tokio-util", "dep:tonic", "dep:tonic-build", "dep:tonic-prost",
+]
+
+[dependencies]
+hopium-core = { path = "../Hopium-core", default-features = false }
+ipnet = { version = "2", features = ["serde"] }
+jsonschema = { version = "=0.66.0", default-features = false, features = ["macros"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_path_to_error = "0.1"
+tokio = { version = "1", features = ["net", "rt-multi-thread", "macros", "sync", "signal", "time"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt"] }
+futures-util = { version = "0.3", optional = true }
+prost = { version = "0.14", optional = true }
+sha2 = { version = "0.11", optional = true }
+subtle = { version = "2.6", optional = true }
+tokio-stream = { version = "0.1", features = ["net"], optional = true }
+tokio-util = { version = "0.7", features = ["rt"], optional = true }
+tonic = { version = "0.14", default-features = false, features = ["server", "router", "codegen"], optional = true }
+tonic-prost = { version = "0.14", optional = true }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[build-dependencies]
+tonic-build = { version = "0.14", default-features = false, optional = true }
+
+[dev-dependencies]
+uuid = { version = "1", features = ["v4"] }
+bytes = "1"
+http-body-util = "0.1"
+hyper = { version = "1", features = ["client", "http2"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+tempfile = "3"
+rcgen = { version = "0.14", default-features = false, features = ["crypto", "ring", "pem"] }
+
+[[example]]
+name = "inherited_tun"
+required-features = ["tun"]
+
+[profile.dev]
+debug = 0
+incremental = false
