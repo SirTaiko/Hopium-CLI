@@ -6,12 +6,12 @@ The standalone command-line frontend for [Hopium-core](https://github.com/SirTai
 
 ## Build
 
-Place the two checkouts side by side. The [manifest](Cargo.toml) uses the **crate-only** version of Hopium-core and both local Cargo patches in that checkout.
+Place the two checkouts side by side. The [manifest](Cargo.toml) uses the Hopium-core library and both local Cargo patches in that checkout. Cargo fetches Hopium-netstack at the Git revision pinned in Hopium-core.
 
 ```text
 code/
 ├── Hopium-CLI/
-└── Hopium-core/    (codex/crate-only)
+└── Hopium-core/    (codex/native-core)
 ```
 
 Use the [pinned Rust toolchain](rust-toolchain.toml), C/C++ tools and CMake. Run the following in `Hopium-CLI`.
