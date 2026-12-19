@@ -183,6 +183,7 @@ async fn run(
     let filter = tracing_subscriber::filter::Targets::new()
         .with_target("hopium_cli", level)
         .with_target("hopium_core", level)
+        .with_target("quinn::setup", level)
         .with_target("hopium_hysteria2", level);
     let output = tracing_subscriber::fmt::layer().with_writer(std::io::stderr);
     let output = if no_color {
