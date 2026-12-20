@@ -43,9 +43,13 @@ async fn run(dir: &std::path::Path, bin: &std::path::Path, mut config: Value) ->
     set_ready_port(&mut config, ready);
     let path = dir.join(format!("config-{ready}.json"));
     fs::write(&path, serde_json::to_vec(&config).unwrap()).unwrap();
+    let mut command = Command::new(bin);
+    if config["inbounds"][0]["udp_parallel_intake"] == true {
+        command.env("TOKIO_WORKER_THREADS", "4");
+    }
     let mut peer = Peer {
         socks_port: ready,
-        child: Command::new(bin)
+        child: command
             .args(["run", "-c"])
             .arg(path)
             .current_dir(dir)
@@ -260,6 +264,19 @@ async fn exercise_binaries() {
             let proxy = client_peer.socks_port;
             verify_socks(proxy, tcp.clone(), udp.clone()).await;
             let (stream, _) = socks(proxy, 1, tcp.parse().unwrap()).await;
+            verify_bulk(stream).await;
+        }
+        #[cfg(target_os = "linux")]
+        if server == &cli {
+            let mut parallel = server_config.clone();
+            let entry = &mut parallel["inbounds"][0];
+            entry["udp_receive_thread"] = true.into();
+            entry["udp_sockets"] = 4.into();
+            entry["udp_parallel_intake"] = true.into();
+            let _server = run(dir.path(), server, parallel).await;
+            let peer = run(dir.path(), client, client_config.clone()).await;
+            verify_socks(peer.socks_port, tcp.clone(), udp.clone()).await;
+            let (stream, _) = socks(peer.socks_port, 1, tcp.parse().unwrap()).await;
             verify_bulk(stream).await;
         }
         // Exercise both binary config parsers and force a cap on the native sender.
