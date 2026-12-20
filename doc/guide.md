@@ -1,6 +1,6 @@
 # Руководство по Hopium-CLI
 
-Hopium-CLI запускает сетевое ядро [Hopium-core](https://github.com/SirTaiko/Hopium-core) и принимает прежние JSON-файлы. В репозитории CLI находятся команды, схема конфигурации, журнал процесса и локальный gRPC. Репозитории должны лежать рядом как `Hopium-CLI/` и `Hopium-core/`. Этой версии CLI нужно ядро на базе `codex/native-core` с методом `Config::with_hysteria2_parallel_intake`. Для проверки локальных изменений используйте обе ветки `codex/hy2-intake1-fixes` рядом. Отдельная рабочая копия Hopium-netstack не требуется.
+Hopium-CLI запускает сетевое ядро [Hopium-core](https://github.com/SirTaiko/Hopium-core) и принимает прежние JSON-файлы. В репозитории CLI находятся команды, схема конфигурации, журнал процесса и локальный gRPC. Репозитории должны лежать рядом как `Hopium-CLI/` и `Hopium-core/`. Нужна ревизия Hopium-core `e60cb980a668` или совместимая с ней. Корневой Cargo.toml CLI подключает локальные htrio-quinn, htrio-quinn-proto и shaped-rustls. Команда `python3 tests/check_quinn_proto.py` сверяет граф обычной и серверной сборок без внешних подмен. Отдельная рабочая копия Hopium-netstack не требуется.
 
 [English README](../README.md) · [Запуск](#запуск) · [Локальная пара Hysteria2](#локальная-пара-hysteria2) · [Встраивание в приложение](#встраивание) · [Конфигурация](#граница-конфигурации) · [Проверки](#проверки)
 

@@ -6,15 +6,15 @@ The standalone command-line frontend for [Hopium-core](https://github.com/SirTai
 
 ## Build
 
-Place the two checkouts side by side. The [manifest](Cargo.toml) uses the Hopium-core library and both local Cargo patches in that checkout. Cargo fetches Hopium-netstack at the Git revision pinned in Hopium-core.
+Place the two checkouts side by side. The [manifest](Cargo.toml) uses the Hopium-core library and its local patches for htrio-quinn, htrio-quinn-proto and shaped-rustls. Cargo fetches Hopium-netstack at the Git revision pinned in Hopium-core.
 
 ```text
 code/
 ├── Hopium-CLI/
-└── Hopium-core/    (codex/native-core with the matching intake changes)
+└── Hopium-core/    (e60cb980a668 or a compatible revision with vendor/htrio-quinn-proto)
 ```
 
-Use the [pinned Rust toolchain](rust-toolchain.toml), C/C++ tools and CMake. Run the following in `Hopium-CLI`.
+Use the [pinned Rust toolchain](rust-toolchain.toml), C/C++ tools and CMake. Run the following in `Hopium-CLI`. To verify that both the default and server-only builds use the same local QUIC protocol, run `python3 tests/check_quinn_proto.py`.
 
 ```sh
 cargo build --release --locked

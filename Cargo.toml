@@ -10,6 +10,7 @@ publish = false
 # Cargo resolves patches at the consuming workspace root.
 [patch.crates-io]
 htrio-quinn = { path = "../Hopium-core/vendor/htrio-quinn" }
+htrio-quinn-proto = { path = "../Hopium-core/vendor/htrio-quinn-proto" }
 shaped-rustls = { path = "../Hopium-core/vendor/shaped-rustls" }
 
 [features]
