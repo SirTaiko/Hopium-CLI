@@ -174,8 +174,6 @@ async fn run(
     directories: &[PathBuf],
     no_color: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    #[cfg(not(any(unix, feature = "cli-api")))]
-    let _ = (files, directories);
     let cfg = document.config;
     let log = document.log;
     let level = log.level().parse::<tracing::level_filters::LevelFilter>()?;
@@ -212,6 +210,68 @@ async fn run(
     #[cfg(not(feature = "cli-api"))]
     let engine = Engine::start(cfg).await?;
     drop(document.json);
+    let result = supervise(
+        &engine,
+        #[cfg(feature = "cli-api")]
+        api.as_ref(),
+        files,
+        directories,
+        log,
+    )
+    .await;
+    engine.shutdown().await;
+    #[cfg(feature = "cli-api")]
+    if let Some(api) = api {
+        api.stop().await?;
+    }
+    result
+}
+
+// The engine publishes one entry per permanently lost socket. Its bindings
+// cannot change on reload. TUN has its own engine-wide stop path, and the
+// management service is independent of traffic admission.
+struct TrafficInputs {
+    total: usize,
+    failures: tokio::sync::watch::Receiver<Vec<(String, io::ErrorKind)>>,
+}
+
+impl TrafficInputs {
+    fn new(
+        sockets: usize,
+        tuns: usize,
+        failures: tokio::sync::watch::Receiver<Vec<(String, io::ErrorKind)>>,
+    ) -> Self {
+        Self {
+            total: sockets + tuns,
+            failures,
+        }
+    }
+
+    fn lost_all(&self) -> bool {
+        self.total != 0 && self.failures.borrow().len() >= self.total
+    }
+
+    async fn wait_for_loss(&mut self) {
+        while !self.lost_all() {
+            // The engine owns the sender throughout supervision.
+            if self.failures.changed().await.is_err() {
+                break;
+            }
+        }
+    }
+}
+
+async fn supervise(
+    engine: &Engine,
+    #[cfg(feature = "cli-api")] api: Option<&control_api::Service>,
+    files: &[PathBuf],
+    directories: &[PathBuf],
+    log: config::Log,
+) -> Result<(), Box<dyn std::error::Error>> {
+    #[cfg(not(unix))]
+    let _ = (files, directories, log);
+    #[cfg(all(not(unix), feature = "cli-api"))]
+    let _ = api;
     // A caller can send SIGHUP or SIGTERM as soon as it sees "proxy ready".
     #[cfg(unix)]
     let (mut hup, mut term, mut interrupt) = {
@@ -227,6 +287,22 @@ async fn run(
         tokio::signal::windows::ctrl_c()?,
         tokio::signal::windows::ctrl_break()?,
     );
+    let mut inputs = TrafficInputs::new(
+        engine.listeners().len(),
+        engine.tun_interfaces().len(),
+        engine.subscribe_listener_failures(),
+    );
+    const LOST: &str = "all traffic listeners stopped, restart required";
+    if inputs.lost_all() {
+        return Err(LOST.into());
+    }
+    let stopped = async {
+        tokio::select! {
+            _ = engine.wait_stopped() => "engine stopped unexpectedly",
+            _ = inputs.wait_for_loss() => LOST,
+        }
+    };
+    tokio::pin!(stopped);
     tracing::info!(
         listeners = engine.listeners().len(),
         workers = tokio::runtime::Handle::current().metrics().num_workers(),
@@ -238,7 +314,7 @@ async fn run(
         sample.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         loop {
             tokio::select! {
-                _=engine.wait_stopped()=>return Err("engine stopped unexpectedly".into()),
+                reason = &mut stopped => return Err(reason.into()),
                 _=term.recv()=>break,
                 _=interrupt.recv()=>break,
                 _=sample.tick(), if tracing::enabled!(tracing::Level::DEBUG) => {
@@ -255,7 +331,7 @@ async fn run(
                     Ok(next) if next.log != log => eprintln!("reload needs a restart, previous revision active"),
                     Ok(next)=>{
                         #[cfg(feature = "cli-api")]
-                        let result = if let Some(api) = &api {
+                        let result = if let Some(api) = api {
                             api.reload(next).await
                         } else if next.api.is_some() {
                             Ok(hopium_core::Apply::RestartRequired)
@@ -278,18 +354,13 @@ async fn run(
     #[cfg(windows)]
     {
         tokio::select! {
-            _ = engine.wait_stopped() => return Err("engine stopped unexpectedly".into()),
+            reason = &mut stopped => return Err(reason.into()),
             _ = interrupt.recv() => {},
             _ = control_break.recv() => {},
         }
     }
     #[cfg(not(any(unix, windows)))]
-    tokio::select! {_=engine.wait_stopped()=>return Err("engine stopped unexpectedly".into()),result=tokio::signal::ctrl_c()=>result?};
-    engine.shutdown().await;
-    #[cfg(feature = "cli-api")]
-    if let Some(api) = api {
-        api.stop().await?;
-    }
+    tokio::select! {reason = &mut stopped => return Err(reason.into()),result=tokio::signal::ctrl_c()=>result?};
     Ok(())
 }
 
@@ -298,6 +369,63 @@ mod tests {
     use super::*;
     #[cfg(feature = "cli-api")]
     use sha2::{Digest, Sha256};
+
+    #[tokio::test]
+    async fn late_subscription_detects_loss_before_readiness() {
+        let failures = tokio::sync::watch::Sender::new(Vec::new());
+        failures.send_modify(|f| f.push(("only".to_owned(), io::ErrorKind::BrokenPipe)));
+        let mut inputs = TrafficInputs::new(1, 0, failures.subscribe());
+        assert!(inputs.lost_all());
+        tokio::time::timeout(std::time::Duration::from_secs(1), inputs.wait_for_loss())
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn coalesced_failures_keep_a_live_socket_or_tun_running() {
+        let (failures, rx) = tokio::sync::watch::channel(Vec::new());
+        let mut two = TrafficInputs::new(2, 0, rx.clone());
+        let mut other_socket = TrafficInputs::new(3, 0, rx.clone());
+        let mut other_tun = TrafficInputs::new(2, 1, rx);
+        assert!(!two.lost_all());
+        for tag in ["first", "second"] {
+            failures.send_modify(|f| f.push((tag.to_owned(), io::ErrorKind::BrokenPipe)));
+        }
+        let limit = std::time::Duration::from_millis(50);
+        tokio::time::timeout(limit, two.wait_for_loss())
+            .await
+            .unwrap();
+        for live in [&mut other_socket, &mut other_tun] {
+            assert!(!live.lost_all());
+            assert!(
+                tokio::time::timeout(limit, live.wait_for_loss())
+                    .await
+                    .is_err()
+            );
+        }
+        failures.send_modify(|f| f.push(("last".to_owned(), io::ErrorKind::BrokenPipe)));
+        tokio::time::timeout(limit, other_socket.wait_for_loss())
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_failure_after_subscription_wakes_the_waiter() {
+        let (tx, rx) = tokio::sync::watch::channel(Vec::new());
+        let mut inputs = TrafficInputs::new(2, 0, rx);
+        let notify = async {
+            for tag in ["one", "two"] {
+                tokio::task::yield_now().await;
+                tx.send_modify(|v| v.push((tag.to_owned(), io::ErrorKind::Other)));
+            }
+        };
+        tokio::time::timeout(std::time::Duration::from_secs(1), async {
+            tokio::join!(inputs.wait_for_loss(), notify);
+        })
+        .await
+        .unwrap();
+        assert!(inputs.lost_all());
+    }
 
     #[test]
     fn plan_keeps_raw_single_file_digest_and_merges_directories_in_name_order() {
