@@ -305,3 +305,64 @@ async fn intake_switch_reaches_the_tagged_and_implicit_listeners() {
     assert_eq!(second.hysteria2_intake("0").unwrap().readers(), 2);
     second.shutdown().await;
 }
+
+#[cfg(all(feature = "hysteria2-inbound", target_os = "linux"))]
+#[test]
+fn server_udp_defaults_and_explicit_json_overrides() {
+    use hopium_core::{Apply, Engine};
+    let identity = rcgen::generate_simple_self_signed(vec!["localhost".to_owned()]).unwrap();
+    let entry = json!({"type":"hysteria2","tag":"auto","users":[{"password":"fixture"}],"tls":{"enabled":true,
+        "certificate":[identity.cert.pem()],"key":[identity.signing_key.serialize_pem()]}});
+    let schema =
+        jsonschema::validator_for(&serde_json::from_str::<Value>(SCHEMA).unwrap()).unwrap();
+    for (workers, sockets, dedicated, readers) in [(2, 6, true, 0), (6, 4, true, 0)] {
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(workers)
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let mut manual = entry.clone();
+            manual["tag"] = json!("off");
+            manual["udp_parallel_intake"] = json!(false);
+            let mut original = entry.clone();
+            original["tag"] = json!("original");
+            original["udp_sockets"] = json!(workers.min(4));
+            original["udp_receive_thread"] = json!(workers >= 4);
+            original["udp_parallel_intake"] = json!(false);
+            let mut doc =
+                json!({"optimisation":"server","inbounds":[entry.clone(),manual,original]});
+            assert!(schema.is_valid(&doc));
+            let parse = |v: &Value| Document::parse(&v.to_string()).unwrap().config;
+            let engine = Engine::start(parse(&doc)).await.unwrap();
+            let a = engine.hysteria2_intake("auto").unwrap();
+            let b = engine.hysteria2_intake("off").unwrap();
+            let c = engine.hysteria2_intake("original").unwrap();
+            assert_eq!(
+                (a.sockets(), a.dedicated(), a.readers(), a.requested()),
+                (sockets, dedicated, readers, readers > 0)
+            );
+            assert_eq!(
+                (b.sockets(), b.dedicated(), b.readers(), b.requested()),
+                (sockets, dedicated, 0, false)
+            );
+            assert_eq!(
+                (c.sockets(), c.dedicated(), c.readers()),
+                (workers.min(4), workers >= 4, 0)
+            );
+            doc["inbounds"][1]["udp_parallel_intake"] = json!(true);
+            assert_eq!(
+                engine.apply(parse(&doc)).await.unwrap(),
+                Apply::RestartRequired
+            );
+            engine.shutdown().await;
+            let next = Engine::start(parse(&doc)).await.unwrap();
+            let request = next.hysteria2_intake("off").unwrap();
+            assert!(request.requested());
+            assert_eq!(request.sockets(), workers.min(4));
+            assert_eq!(request.readers(), if workers == 6 { 4 } else { 0 });
+            assert_eq!(request.fallback().is_some(), workers == 2);
+            next.shutdown().await;
+        });
+    }
+}
