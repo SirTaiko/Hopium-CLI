@@ -11,7 +11,7 @@ Place the two checkouts side by side. The [manifest](Cargo.toml) uses the Hopium
 ```text
 code/
 ├── Hopium-CLI/
-└── Hopium-core/    (codex/native-core)
+└── Hopium-core/    (codex/native-core with the matching intake changes)
 ```
 
 Use the [pinned Rust toolchain](rust-toolchain.toml), C/C++ tools and CMake. Run the following in `Hopium-CLI`.
@@ -37,6 +37,8 @@ Point the launcher at `hopium-cli`. Keep the working directory, JSON files and c
 | `version` | Print the program name and version. Add `--name` for the version number alone. |
 
 The default file is `config.json`. Use `-c FILE` for a file, `-C DIR` to merge JSON files, and `-D DIR` to set the working directory for relative paths. Inputs are sorted by path. Arrays append, objects merge recursively and the first scalar wins. The total input limit is 4 MiB. On Unix, send SIGHUP to reload. A rejected change or a change requiring a restart leaves the previous revision active.
+
+This revision requires the matching Hopium-core intake API. For local review use the two `codex/hy2-intake1-fixes` worktrees side by side. On Linux the optional [parallel UDP reader group](doc/guide.md#параллельное-чтение-udp-на-linux) is disabled by default.
 
 The [Hysteria2 client](examples/client.json) and [server](examples/server.json) form a local tunnel over UDP port 18443. Follow the [certificate setup](doc/guide.md#локальная-пара-hysteria2) or run the loopback test below.
 
