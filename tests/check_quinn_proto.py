@@ -13,9 +13,9 @@ def check(*features):
     ))
     packages = graph["packages"]
     [proto] = [p for p in packages if p["name"] == "htrio-quinn-proto"]
-    if (proto["version"] != "0.11.26" or proto["source"] is not None
+    if (proto["version"] != "0.11.28" or proto["source"] is not None
             or Path(proto["manifest_path"]).resolve() != PROTO.resolve(strict=True)):
-        raise SystemExit(f"Expected local htrio-quinn-proto 0.11.26, got {proto['id']}")
+        raise SystemExit(f"Expected local htrio-quinn-proto 0.11.28, got {proto['id']}")
     nodes = {n["id"]: n for n in graph["resolve"]["nodes"]}
     for name in ("hopium-hysteria2", "htrio-quinn"):
         [consumer] = [p for p in packages if p["name"] == name]
