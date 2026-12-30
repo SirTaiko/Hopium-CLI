@@ -11,10 +11,17 @@ Place the two checkouts side by side. The [manifest](Cargo.toml) uses the Hopium
 ```text
 code/
 ├── Hopium-CLI/
-└── Hopium-core/    (e60cb980a668 or a compatible revision with vendor/htrio-quinn-proto)
+└── Hopium-core/    (matching revision below)
 ```
 
-Use the [pinned Rust toolchain](rust-toolchain.toml), C/C++ tools and CMake. Run the following in `Hopium-CLI`. To verify that both the default and server-only builds use the same local QUIC protocol, run `python3 tests/check_quinn_proto.py`.
+This release configuration was verified with [Hopium-core 46126a48d286](https://github.com/SirTaiko/Hopium-core/commit/46126a48d2862c963aa00eeaa4cdbaa16e660d2263108bb62c55ca43c18465b0).
+Use htrio-quinn 0.11.21, htrio-quinn-proto 0.11.28 and shaped-rustls 0.23.4600
+from that sibling checkout. The registry rustls pin for HY2 differs from the
+server-side REALITY dependency.
+
+Use the [pinned Rust toolchain](rust-toolchain.toml), C/C++ tools and CMake.
+Run the following in `Hopium-CLI`. To verify the local dependency graph for
+default, server, client and expanded HY2 builds, run `python3 tests/check_quinn_proto.py`.
 
 ```sh
 cargo build --release --locked
