@@ -14,7 +14,7 @@ code/
 └── Hopium-core/    (matching revision below)
 ```
 
-This release configuration was verified with [Hopium-core 46126a48d286](https://github.com/SirTaiko/Hopium-core/commit/46126a48d2862c963aa00eeaa4cdbaa16e660d2263108bb62c55ca43c18465b0).
+This release configuration was verified with [Hopium-core d8f5b197c40c](https://github.com/SirTaiko/Hopium-core/commit/d8f5b197c40c520a8fd74111725a53212a55ac4c9bb7430a34a438062241f251).
 Use htrio-quinn 0.11.21, htrio-quinn-proto 0.11.28 and shaped-rustls 0.23.4600
 from that sibling checkout. The registry rustls pin for HY2 differs from the
 server-side REALITY dependency.
