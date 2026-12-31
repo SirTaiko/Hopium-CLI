@@ -4,7 +4,7 @@ set -euo pipefail
 umask 077
 
 usage() {
-    echo "Usage: $0 instrument|build full|client|server [output-directory]" >&2
+    echo "Usage: $0 instrument|build full|full-pool|client|server [output-directory]" >&2
     exit 2
 }
 
@@ -14,6 +14,7 @@ role=$2
 [[ $step == instrument || $step == build ]] || usage
 case "$role" in
     full) features=() ;;
+    full-pool) features=(--features hopium-core/hysteria2-client-pool) ;;
     client|server) features=(--no-default-features --features "$role") ;;
     *) usage ;;
 esac
