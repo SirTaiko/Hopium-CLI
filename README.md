@@ -14,7 +14,7 @@ code/
 └── Hopium-core/    (matching revision below)
 ```
 
-This release configuration was verified with [Hopium-core d8f5b197c40c](https://github.com/SirTaiko/Hopium-core/commit/d8f5b197c40c520a8fd74111725a53212a55ac4c9bb7430a34a438062241f251).
+This release configuration was verified with [Hopium-core 463b4a6ae4ff](https://github.com/SirTaiko/Hopium-core/commit/463b4a6ae4ff819d2ae1796b4920561f8a5501331de555cef43b234b47d4388e).
 Use htrio-quinn 0.11.21, htrio-quinn-proto 0.11.28 and shaped-rustls 0.23.4600
 from that sibling checkout. The registry rustls pin for HY2 differs from the
 server-side REALITY dependency.
@@ -32,6 +32,20 @@ cargo build --release --locked
 
 This example accepts HTTP and SOCKS5 on `127.0.0.1:1080`, connects directly to destinations and leaves system routes unchanged. Press Ctrl+C to stop it. On Windows the binary is `target\release\hopium-cli.exe`. TUN mode on Windows requires Wintun.
 
+### Optional Vision relay workers on Linux
+
+For a busy Vision proxy, reserve part of the existing Tokio worker budget for large Vision TCP transfers. Try the setting on a representative workload before using it in production.
+
+~~~sh
+TOKIO_WORKER_THREADS=6 ./target/release/hopium-cli run --vision-relay-workers 2 -c config.json
+~~~
+
+This runs four primary workers and two relay workers. After 256 KiB across both directions, the next suspension of an eligible relay lets it continue on the second runtime. New connections and short requests stay on the primary runtime. Without the flag the CLI uses a single runtime as before.
+
+The value must be positive and smaller than the total worker count. Set the total explicitly for reproducible measurements. Without an override, the client uses at most two workers and the server uses the available parallelism. The flag is valid only for `run` on Linux. It persists across configuration reloads. Changing the split requires restarting the process.
+
+This is a workload-specific trade-off. Reserving too few workers for long transfers can reduce throughput. Reserving too many can slow down setup, HY2 and other traffic on the primary runtime. Compare both directions, per-user delivery, queued data and tail latency under the same load.
+
 ## Migrating from the combined executable
 
 Point the launcher at `hopium-cli`. Keep the working directory, JSON files and command-line arguments. The CLI accepts the same supported subset of sing-box settings and Hopium extensions as the combined executable. The [schema](doc/config.schema.json) defines the supported fields.
@@ -45,7 +59,7 @@ Point the launcher at `hopium-cli`. Keep the working directory, JSON files and c
 
 The default file is `config.json`. Use `-c FILE` for a file, `-C DIR` to merge JSON files, and `-D DIR` to set the working directory for relative paths. Inputs are sorted by path. Arrays append, objects merge recursively and the first scalar wins. The total input limit is 4 MiB. On Unix, send SIGHUP to reload. A rejected change or a change requiring a restart leaves the previous revision active.
 
-This revision requires the matching Hopium-core intake API. For local review use the two `codex/hy2-intake1-fixes` worktrees side by side. On Linux the optional [parallel UDP reader group](doc/guide.md#параллельное-чтение-udp-на-linux) is disabled by default.
+This revision requires the matching Hopium-core intake API. For local review use the two `codex/hy2-queues-20270102-f2JD3o` worktrees side by side. On Linux the optional [parallel UDP reader group](doc/guide.md#параллельное-чтение-udp-на-linux) is disabled by default.
 
 The [Hysteria2 client](examples/client.json) and [server](examples/server.json) form a local tunnel over UDP port 18443. Follow the [certificate setup](doc/guide.md#локальная-пара-hysteria2) or run the loopback test below.
 
