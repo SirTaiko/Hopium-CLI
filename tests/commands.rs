@@ -178,6 +178,16 @@ mod unix {
 
     #[test]
     fn sighup_keeps_the_live_revision_on_parse_errors_and_restart_requests() {
+        exercise_reload(false);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn vision_split_survives_reload_and_shuts_down_cleanly() {
+        exercise_reload(true);
+    }
+
+    fn exercise_reload(split: bool) {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("config.json");
         let origin = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -187,8 +197,14 @@ mod unix {
             .unwrap();
         let mut cfg = json!({"inbounds":[{"type":"socks","listen_port":proxy.port()}]});
         fs::write(&path, cfg.to_string()).unwrap();
+        let mut command = Command::new(BIN);
+        if split {
+            command
+                .env("TOKIO_WORKER_THREADS", "6")
+                .args(["--vision-relay-workers", "2"]);
+        }
         let mut child = Process(
-            Command::new(BIN)
+            command
                 .current_dir(dir.path())
                 .args(["run", "--disable-color"])
                 .stderr(Stdio::piped())
@@ -221,6 +237,9 @@ mod unix {
             expect(message);
         };
         let active = || accepts(proxy, origin.local_addr().unwrap());
+        if split {
+            expect("Vision relay executor enabled primary=4 bulk=2");
+        }
         expect("proxy ready");
         assert!(active());
         reload("{", "reload rejected");
@@ -244,5 +263,38 @@ mod unix {
         }
         reader.join().unwrap();
         TcpListener::bind(proxy).unwrap();
+    }
+}
+
+#[test]
+fn vision_worker_count_is_run_only_and_cannot_exhaust_primary() {
+    let dir = tempfile::tempdir().unwrap();
+    let socket = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let cfg =
+        json!({"inbounds":[{"type":"socks","listen_port":socket.local_addr().unwrap().port()}]});
+    fs::write(dir.path().join("config.json"), cfg.to_string()).unwrap();
+    let flag = "--vision-relay-workers";
+    for args in [
+        &["check", flag, "1"][..],
+        &["format", flag, "1"],
+        &["version", flag, "1"],
+        &["run", flag],
+        &["run", flag, "-3"],
+        &["run", flag, "1", flag, "1"],
+        &["run", flag, "0"],
+        &["run", flag, "2"],
+        &["run", flag, "3"],
+    ] {
+        let out = Command::new(BIN)
+            .current_dir(dir.path())
+            .env("TOKIO_WORKER_THREADS", "2")
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(!out.status.success());
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains(flag),
+            "{args:?}"
+        );
     }
 }

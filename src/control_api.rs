@@ -85,7 +85,12 @@ impl Prepared {
         }))
     }
 
-    pub fn start(self, engine: Arc<Engine>, digest: [u8; 32]) -> Service {
+    pub fn start(
+        self,
+        engine: Arc<Engine>,
+        digest: [u8; 32],
+        bulk: Option<tokio::runtime::Handle>,
+    ) -> Service {
         use dns_service::DNSLookupServer;
         use modes::started_service_server::StartedServiceServer;
         use runtime::runtime_config_server::RuntimeConfigServer;
@@ -99,6 +104,7 @@ impl Prepared {
             stop: CancellationToken::new(),
             apply_lock: Mutex::new(()),
             digest: RwLock::new(digest),
+            bulk,
         });
         let api = Api(inner.clone());
         let shutdown = inner.stop.clone();
@@ -199,6 +205,7 @@ struct Inner {
     stop: CancellationToken,
     apply_lock: Mutex<()>,
     digest: RwLock<[u8; 32]>,
+    bulk: Option<tokio::runtime::Handle>,
 }
 impl Inner {
     #[cfg(unix)]
@@ -214,7 +221,11 @@ impl Inner {
         let revision = self.engine.status().revision;
         let result = self
             .engine
-            .apply_controlled(document.config, Some(revision), control)
+            .apply_controlled(
+                crate::vision_runtime::attach(document.config, self.bulk.as_ref()),
+                Some(revision),
+                control,
+            )
             .await?;
         if matches!(result, Apply::Applied(_)) {
             *self.digest.write().unwrap() = document.digest;

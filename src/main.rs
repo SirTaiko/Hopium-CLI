@@ -2,6 +2,7 @@ mod config;
 #[cfg(feature = "cli-api")]
 mod control_api;
 mod input;
+mod vision_runtime;
 
 use config::{Document, MAX_CONFIG_BYTES, json};
 use hopium_core::Engine;
@@ -85,7 +86,7 @@ fn read_plan(
     Ok(document)
 }
 
-const USAGE: &str = "Usage: hopium-cli [--disable-color] [-D DIR] <check|format|run> [-c FILE] [-C DIR]\n       hopium-cli version [--name]";
+const USAGE: &str = "Usage: hopium-cli [--disable-color] [-D DIR] <check|format|run> [-c FILE] [-C DIR]\n       run accepts --vision-relay-workers N on Linux\n       hopium-cli version [--name]";
 fn main() -> ExitCode {
     match command() {
         Ok(()) => ExitCode::SUCCESS,
@@ -103,11 +104,19 @@ fn command() -> Result<(), Box<dyn std::error::Error>> {
     let mut working_directory = None;
     let mut no_color = false;
     let mut name_only = false;
+    let mut relay_workers: Option<usize> = None;
     while let Some(arg) = args.next() {
         match arg.to_str() {
             Some("--help" | "-h") => {
                 println!("{USAGE}");
                 return Ok(());
+            }
+            Some("--vision-relay-workers") if relay_workers.is_none() => {
+                relay_workers = Some(
+                    args.next()
+                        .and_then(|s| s.to_str()?.parse().ok())
+                        .ok_or(USAGE)?,
+                );
             }
             Some("--disable-color") => no_color = true,
             Some("--config" | "-c") => files.push(PathBuf::from(args.next().ok_or(USAGE)?)),
@@ -124,6 +133,9 @@ fn command() -> Result<(), Box<dyn std::error::Error>> {
             Some("run") if op.is_empty() => op = "run",
             _ => return Err(USAGE.into()),
         }
+    }
+    if relay_workers.is_some() && op != "run" {
+        return Err(USAGE.into());
     }
     if op == "version" {
         if name_only {
@@ -158,7 +170,18 @@ fn command() -> Result<(), Box<dyn std::error::Error>> {
                 #[cfg(windows)]
                 runtime.max_io_events_per_tick(64);
             }
-            let work = run(document, &files, &directories, no_color);
+            let bulk = vision_runtime::prepare(
+                &mut runtime,
+                relay_workers,
+                document.json["optimisation"].as_str() == Some("server"),
+            )?;
+            let work = run(
+                document,
+                &files,
+                &directories,
+                no_color,
+                bulk.as_ref().map(|b| b.handle()),
+            );
             #[cfg(windows)]
             let work = hopium_core::with_windows_upload_timer(work);
             runtime.enable_all().build()?.block_on(work)?;
@@ -173,8 +196,9 @@ async fn run(
     files: &[PathBuf],
     directories: &[PathBuf],
     no_color: bool,
+    bulk: Option<&tokio::runtime::Handle>,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let cfg = document.config;
+    let cfg = vision_runtime::attach(document.config, bulk);
     let log = document.log;
     let level = log.level().parse::<tracing::level_filters::LevelFilter>()?;
     use tracing_subscriber::{Layer as _, prelude::*};
@@ -198,13 +222,20 @@ async fn run(
             .with(output.without_time().with_filter(filter))
             .init();
     }
+    if let Some(relay) = bulk {
+        tracing::info!(
+            primary = tokio::runtime::Handle::current().metrics().num_workers(),
+            bulk = relay.metrics().num_workers(),
+            "Vision relay executor enabled"
+        );
+    }
     #[cfg(feature = "cli-api")]
     let (engine, api) = {
         let source = (files.len() == 1 && directories.is_empty()).then(|| files[0].as_path());
         let api = control_api::Prepared::bind(document.api, &document.json, &log, source).await?;
         let control = control_api::initial_control(&document.json);
         let engine = Arc::new(Engine::start_controlled(cfg, control).await?);
-        let api = api.map(|api| api.start(engine.clone(), document.digest));
+        let api = api.map(|api| api.start(engine.clone(), document.digest, bulk.cloned()));
         (engine, api)
     };
     #[cfg(not(feature = "cli-api"))]
@@ -217,6 +248,7 @@ async fn run(
         files,
         directories,
         log,
+        bulk,
     )
     .await;
     engine.shutdown().await;
@@ -267,9 +299,10 @@ async fn supervise(
     files: &[PathBuf],
     directories: &[PathBuf],
     log: config::Log,
+    bulk: Option<&tokio::runtime::Handle>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(not(unix))]
-    let _ = (files, directories, log);
+    let _ = (files, directories, log, bulk);
     #[cfg(all(not(unix), feature = "cli-api"))]
     let _ = api;
     // A caller can send SIGHUP or SIGTERM as soon as it sees "proxy ready".
@@ -336,10 +369,10 @@ async fn supervise(
                         } else if next.api.is_some() {
                             Ok(hopium_core::Apply::RestartRequired)
                         } else {
-                            engine.apply(next.config).await
+                            engine.apply(vision_runtime::attach(next.config, bulk)).await
                         };
                         #[cfg(not(feature = "cli-api"))]
-                        let result = engine.apply(next.config).await;
+                        let result = engine.apply(vision_runtime::attach(next.config, bulk)).await;
                         match result {
                             Ok(hopium_core::Apply::Applied(rev))=>tracing::info!(revision=rev,"configuration applied"),
                             Ok(hopium_core::Apply::RestartRequired)=>eprintln!("reload needs a restart, previous revision active"),
